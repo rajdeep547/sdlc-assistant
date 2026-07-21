@@ -1,1 +1,1 @@
-from app.models.requirement import Requirement, UserStory
+from backend.app.models.requirement import Requirement, UserStory
