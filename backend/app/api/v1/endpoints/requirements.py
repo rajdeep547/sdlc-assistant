@@ -9,20 +9,20 @@ from sqlalchemy.orm import Session
 from typing import List, Dict, Optional
 import json
 from pydantic import BaseModel
-from app.core.database import get_db
-from app.models.requirement import Requirement, UserStory, StatusEnum, PriorityEnum
-from app.models.sprint import Sprint, SprintBacklogItem, SprintStatus, BacklogItemStatus
-from app.services.ai_service import AIService
-from app.services.uml_service import UMLService
-from app.services.sprint_service import SprintService
-from app.services.api_generator import APIGeneratorService
-from app.services.frontend_generator import FrontendGeneratorService
-from app.services.pr_review_service import PRReviewService
-from app.services.docs_service import DocsService
-from app.services.test_generator import TestGeneratorService
-from app.services.tracking_service import TrackingService
-from app.services.rag_service import RAGService
-from app.services.integration_service import IntegrationService
+from backend.app.core.database import get_db  # ✅ Fixed
+from backend.app.models.requirement import Requirement, UserStory, StatusEnum, PriorityEnum  # ✅ Fixed
+from backend.app.models.sprint import Sprint, SprintBacklogItem, SprintStatus, BacklogItemStatus  # ✅ Fixed
+from backend.app.services.ai_service import AIService  # ✅ Fixed
+from backend.app.services.uml_service import UMLService  # ✅ Fixed
+from backend.app.services.sprint_service import SprintService  # ✅ Fixed
+from backend.app.services.api_generator import APIGeneratorService  # ✅ Fixed
+from backend.app.services.frontend_generator import FrontendGeneratorService  # ✅ Fixed
+from backend.app.services.pr_review_service import PRReviewService  # ✅ Fixed
+from backend.app.services.docs_service import DocsService  # ✅ Fixed
+from backend.app.services.test_generator import TestGeneratorService  # ✅ Fixed
+from backend.app.services.tracking_service import TrackingService  # ✅ Fixed
+from backend.app.services.rag_service import RAGService  # ✅ Fixed
+from backend.app.services.integration_service import IntegrationService  # ✅ Fixed
 import logging
 
 router = APIRouter()
@@ -407,6 +407,8 @@ async def update_requirement_status(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to update status: {str(e)}"
         )
+
+# [CONTINUED...]
 
 @router.patch("/{requirement_id}")
 async def update_requirement(
