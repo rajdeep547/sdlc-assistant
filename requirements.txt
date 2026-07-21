@@ -14,12 +14,12 @@ psycopg2-binary==2.9.9
 alembic==1.12.1
 
 # ============================================
-# AI & MACHINE LEARNING (VERSIONS THAT WORK TOGETHER)
+# AI & MACHINE LEARNING (UPDATED TO LATEST COMPATIBLE VERSIONS)
 # ============================================
 groq==0.4.2
-langchain==0.2.0
-langchain-groq==0.2.0
-langchain-community==0.2.0
+langchain==0.3.0
+langchain-groq==0.3.0
+langchain-community==0.3.0
 
 # ============================================
 # UTILITIES
