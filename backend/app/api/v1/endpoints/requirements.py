@@ -1,20 +1,36 @@
 """
-API endpoints for requirements and user stories.
+API endpoints for requirements, user stories, UML diagrams, sprint planning,
+backend API generation, frontend component generation, PR review, documentation,
+test generation, tracking, RAG chatbot, and integrations.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List, Dict, Optional
+import json
 from pydantic import BaseModel
 from app.core.database import get_db
 from app.models.requirement import Requirement, UserStory, StatusEnum, PriorityEnum
+from app.models.sprint import Sprint, SprintBacklogItem, SprintStatus, BacklogItemStatus
 from app.services.ai_service import AIService
+from app.services.uml_service import UMLService
+from app.services.sprint_service import SprintService
+from app.services.api_generator import APIGeneratorService
+from app.services.frontend_generator import FrontendGeneratorService
+from app.services.pr_review_service import PRReviewService
+from app.services.docs_service import DocsService
+from app.services.test_generator import TestGeneratorService
+from app.services.tracking_service import TrackingService
+from app.services.rag_service import RAGService
+from app.services.integration_service import IntegrationService
 import logging
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
-# ===== Request/Response Models =====
+# ============================================
+# REQUEST/RESPONSE MODELS
+# ============================================
 
 class RequirementGenerateRequest(BaseModel):
     project_description: str
@@ -62,7 +78,67 @@ class BulkStatusUpdateRequest(BaseModel):
     requirement_ids: List[str]
     status: str
 
-# ===== GENERATE ENDPOINTS =====
+class RequirementIDsRequest(BaseModel):
+    requirement_ids: List[str]
+
+# ===== UML DIAGRAM MODELS =====
+
+class UMLGenerateRequest(BaseModel):
+    requirement_ids: List[str]
+
+# ===== SPRINT MODELS =====
+
+class CreateSprintRequest(BaseModel):
+    name: str
+    start_date: str  # ISO format
+    end_date: str    # ISO format
+    goal: Optional[str] = None
+    story_ids: List[str] = []
+
+class UpdateSprintStatusRequest(BaseModel):
+    status: str  # planned, active, completed, cancelled
+
+class UpdateBacklogItemStatusRequest(BaseModel):
+    status: str  # backlog, todo, in_progress, review, implemented
+
+# ===== PR REVIEW MODELS =====
+
+class PRReviewRequest(BaseModel):
+    title: str
+    description: str
+    changes: str
+
+# ===== DOCUMENTATION MODELS =====
+
+class ReadmeRequest(BaseModel):
+    name: str
+    description: str
+    features: List[str]
+    tech_stack: List[str]
+
+# ===== CHAT MODELS =====
+
+class ChatRequest(BaseModel):
+    question: str
+    context: Optional[str] = None
+
+# ===== INTEGRATION MODELS =====
+
+class SlackRequest(BaseModel):
+    message: str
+    channel: Optional[str] = None
+
+class PRCommentRequest(BaseModel):
+    repo: str
+    pr_number: int
+    comment: str
+
+class TestGenerateRequest(BaseModel):
+    requirement_ids: List[str]
+
+# ============================================
+# FEATURE 1: GENERATE REQUIREMENTS
+# ============================================
 
 @router.post("/generate", response_model=List[RequirementResponse])
 async def generate_requirements(
@@ -71,15 +147,12 @@ async def generate_requirements(
 ):
     """Generate AI-powered requirements from project description."""
     try:
-        # Initialize AI service
         ai_service = AIService()
         
-        # Generate requirements
         requirements_data = await ai_service.generate_requirements(
             request.project_description
         )
         
-        # Save to database
         saved_requirements = []
         for req_data in requirements_data:
             requirement = Requirement(
@@ -98,7 +171,6 @@ async def generate_requirements(
         
         db.commit()
         
-        # Return response
         return [
             {
                 "id": str(req.id),
@@ -121,14 +193,19 @@ async def generate_requirements(
             detail=f"Failed to generate requirements: {str(e)}"
         )
 
+# ============================================
+# FEATURE 2: GENERATE USER STORIES
+# ============================================
+
 @router.post("/stories/generate", response_model=List[UserStoryResponse])
 async def generate_user_stories(
-    requirement_ids: List[str],
+    request: RequirementIDsRequest,
     db: Session = Depends(get_db)
 ):
     """Generate user stories from requirements."""
     try:
-        # Fetch requirements
+        requirement_ids = request.requirement_ids
+        
         requirements = db.query(Requirement).filter(
             Requirement.id.in_(requirement_ids)
         ).all()
@@ -139,7 +216,6 @@ async def generate_user_stories(
                 detail="No requirements found"
             )
         
-        # Convert to dict
         requirements_data = [
             {
                 "title": req.title,
@@ -150,11 +226,9 @@ async def generate_user_stories(
             for req in requirements
         ]
         
-        # Generate stories
         ai_service = AIService()
         stories_data = await ai_service.generate_user_stories(requirements_data)
         
-        # Save to database
         saved_stories = []
         for story_data in stories_data:
             story = UserStory(
@@ -193,7 +267,9 @@ async def generate_user_stories(
             detail=f"Failed to generate stories: {str(e)}"
         )
 
-# ===== GET ENDPOINTS =====
+# ============================================
+# GET ENDPOINTS
+# ============================================
 
 @router.get("/", response_model=List[RequirementResponse])
 async def get_requirements(
@@ -263,7 +339,28 @@ async def get_all_stories(
         for story in stories
     ]
 
-# ===== UPDATE ENDPOINTS =====
+@router.get("/sprints")
+async def get_sprints(
+    db: Session = Depends(get_db)
+):
+    """Get all sprints."""
+    sprints = db.query(Sprint).all()
+    return [
+        {
+            "id": str(s.id),
+            "name": s.name,
+            "start_date": s.start_date.isoformat(),
+            "end_date": s.end_date.isoformat(),
+            "goal": s.goal,
+            "status": s.status.value,
+            "items_count": len(s.backlog_items)
+        }
+        for s in sprints
+    ]
+
+# ============================================
+# UPDATE ENDPOINTS
+# ============================================
 
 @router.patch("/{requirement_id}/status")
 async def update_requirement_status(
@@ -273,7 +370,6 @@ async def update_requirement_status(
 ):
     """Update the status of a requirement."""
     try:
-        # Find the requirement
         requirement = db.query(Requirement).filter(Requirement.id == requirement_id).first()
         
         if not requirement:
@@ -282,7 +378,6 @@ async def update_requirement_status(
                 detail="Requirement not found"
             )
         
-        # Validate status
         valid_statuses = [s.value for s in StatusEnum]
         if request.status not in valid_statuses:
             raise HTTPException(
@@ -290,7 +385,6 @@ async def update_requirement_status(
                 detail=f"Invalid status. Must be one of: {', '.join(valid_statuses)}"
             )
         
-        # Update status
         requirement.status = request.status
         db.commit()
         db.refresh(requirement)
@@ -322,7 +416,6 @@ async def update_requirement(
 ):
     """Update a requirement's details."""
     try:
-        # Find the requirement
         requirement = db.query(Requirement).filter(Requirement.id == requirement_id).first()
         
         if not requirement:
@@ -331,7 +424,6 @@ async def update_requirement(
                 detail="Requirement not found"
             )
         
-        # Update fields if provided
         if request.title is not None:
             requirement.title = request.title
         if request.description is not None:
@@ -487,7 +579,79 @@ async def update_story(
             detail=f"Failed to update story: {str(e)}"
         )
 
-# ===== DELETE ENDPOINTS =====
+@router.patch("/sprints/{sprint_id}/status")
+async def update_sprint_status(
+    sprint_id: str,
+    request: UpdateSprintStatusRequest,
+    db: Session = Depends(get_db)
+):
+    """Update sprint status."""
+    sprint = db.query(Sprint).filter(Sprint.id == sprint_id).first()
+    
+    if not sprint:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Sprint not found"
+        )
+    
+    valid_statuses = [s.value for s in SprintStatus]
+    if request.status not in valid_statuses:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid status. Must be one of: {', '.join(valid_statuses)}"
+        )
+    
+    sprint.status = request.status
+    db.commit()
+    db.refresh(sprint)
+    
+    return {
+        "message": f"Sprint status updated to {request.status}",
+        "sprint": {
+            "id": str(sprint.id),
+            "name": sprint.name,
+            "status": sprint.status.value
+        }
+    }
+
+@router.patch("/sprints/backlog/{item_id}/status")
+async def update_backlog_item_status(
+    item_id: str,
+    request: UpdateBacklogItemStatusRequest,
+    db: Session = Depends(get_db)
+):
+    """Update backlog item status."""
+    item = db.query(SprintBacklogItem).filter(SprintBacklogItem.id == item_id).first()
+    
+    if not item:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Backlog item not found"
+        )
+    
+    valid_statuses = [s.value for s in BacklogItemStatus]
+    if request.status not in valid_statuses:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid status. Must be one of: {', '.join(valid_statuses)}"
+        )
+    
+    item.status = request.status
+    db.commit()
+    db.refresh(item)
+    
+    return {
+        "message": f"Backlog item status updated to {request.status}",
+        "item": {
+            "id": str(item.id),
+            "story_id": str(item.story_id),
+            "status": item.status.value
+        }
+    }
+
+# ============================================
+# DELETE ENDPOINTS
+# ============================================
 
 @router.delete("/{requirement_id}")
 async def delete_requirement(
@@ -504,13 +668,8 @@ async def delete_requirement(
                 detail="Requirement not found"
             )
         
-        # Count stories before deletion
         story_count = db.query(UserStory).filter(UserStory.requirement_id == requirement_id).count()
-        
-        # Delete associated stories (cascade)
         db.query(UserStory).filter(UserStory.requirement_id == requirement_id).delete()
-        
-        # Delete the requirement
         db.delete(requirement)
         db.commit()
         
@@ -564,7 +723,9 @@ async def delete_story(
             detail=f"Failed to delete story: {str(e)}"
         )
 
-# ===== BULK OPERATIONS =====
+# ============================================
+# BULK OPERATIONS
+# ============================================
 
 @router.patch("/bulk-status")
 async def bulk_update_status(
@@ -595,7 +756,7 @@ async def bulk_update_status(
         return {
             "message": f"Updated {updated_count} requirements to '{request.status}'",
             "updated_count": updated_count,
-            "updated_requirements": updated_requirements[:10]  # Show first 10
+            "updated_requirements": updated_requirements[:10]
         }
         
     except HTTPException:
@@ -606,4 +767,534 @@ async def bulk_update_status(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to update status: {str(e)}"
+        )
+
+# ============================================
+# FEATURE 3: UML DIAGRAM GENERATION
+# ============================================
+
+@router.post("/uml/class-diagram")
+async def generate_class_diagram(
+    request: UMLGenerateRequest,
+    db: Session = Depends(get_db)
+):
+    """Generate PlantUML class diagram from requirements."""
+    try:
+        requirements = db.query(Requirement).filter(
+            Requirement.id.in_(request.requirement_ids)
+        ).all()
+        
+        if not requirements:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No requirements found"
+            )
+        
+        uml_service = UMLService()
+        diagram = await uml_service.generate_class_diagram([
+            {
+                "title": req.title,
+                "description": req.description,
+                "category": req.category.value,
+                "priority": req.priority.value,
+                "acceptance_criteria": req.acceptance_criteria
+            }
+            for req in requirements
+        ])
+        
+        return {
+            "diagram_type": "class",
+            "plantuml_code": diagram,
+            "requirements_count": len(requirements)
+        }
+        
+    except Exception as e:
+        logger.error(f"Error generating class diagram: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to generate class diagram: {str(e)}"
+        )
+
+@router.post("/uml/sequence-diagram")
+async def generate_sequence_diagram(
+    request: UMLGenerateRequest,
+    db: Session = Depends(get_db)
+):
+    """Generate PlantUML sequence diagram from requirements."""
+    try:
+        requirements = db.query(Requirement).filter(
+            Requirement.id.in_(request.requirement_ids)
+        ).all()
+        
+        if not requirements:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No requirements found"
+            )
+        
+        uml_service = UMLService()
+        diagram = await uml_service.generate_sequence_diagram([
+            {
+                "title": req.title,
+                "description": req.description,
+                "category": req.category.value,
+                "priority": req.priority.value,
+                "acceptance_criteria": req.acceptance_criteria
+            }
+            for req in requirements
+        ])
+        
+        return {
+            "diagram_type": "sequence",
+            "plantuml_code": diagram,
+            "requirements_count": len(requirements)
+        }
+        
+    except Exception as e:
+        logger.error(f"Error generating sequence diagram: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to generate sequence diagram: {str(e)}"
+        )
+
+@router.post("/uml/use-case-diagram")
+async def generate_use_case_diagram(
+    request: UMLGenerateRequest,
+    db: Session = Depends(get_db)
+):
+    """Generate PlantUML use case diagram from requirements."""
+    try:
+        requirements = db.query(Requirement).filter(
+            Requirement.id.in_(request.requirement_ids)
+        ).all()
+        
+        if not requirements:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No requirements found"
+            )
+        
+        uml_service = UMLService()
+        diagram = await uml_service.generate_use_case_diagram([
+            {
+                "title": req.title,
+                "description": req.description,
+                "category": req.category.value,
+                "priority": req.priority.value,
+                "acceptance_criteria": req.acceptance_criteria
+            }
+            for req in requirements
+        ])
+        
+        return {
+            "diagram_type": "use_case",
+            "plantuml_code": diagram,
+            "requirements_count": len(requirements)
+        }
+        
+    except Exception as e:
+        logger.error(f"Error generating use case diagram: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to generate use case diagram: {str(e)}"
+        )
+
+# ============================================
+# FEATURE 4: SPRINT PLANNING
+# ============================================
+
+@router.post("/sprints")
+async def create_sprint(
+    request: CreateSprintRequest,
+    db: Session = Depends(get_db)
+):
+    """Create a new sprint with backlog items."""
+    try:
+        sprint_service = SprintService()
+        
+        sprint = sprint_service.create_sprint(
+            db=db,
+            name=request.name,
+            start_date=request.start_date,
+            end_date=request.end_date,
+            goal=request.goal
+        )
+        
+        if request.story_ids:
+            sprint_service.add_to_sprint_backlog(
+                db=db,
+                sprint_id=str(sprint.id),
+                story_ids=request.story_ids
+            )
+        
+        return {
+            "id": str(sprint.id),
+            "name": sprint.name,
+            "start_date": sprint.start_date.isoformat(),
+            "end_date": sprint.end_date.isoformat(),
+            "goal": sprint.goal,
+            "status": sprint.status.value,
+            "backlog_count": len(request.story_ids)
+        }
+        
+    except Exception as e:
+        logger.error(f"Error creating sprint: {e}")
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to create sprint: {str(e)}"
+        )
+
+@router.get("/sprints/{sprint_id}")
+async def get_sprint_details(
+    sprint_id: str,
+    db: Session = Depends(get_db)
+):
+    """Get sprint details with backlog items and burndown data."""
+    sprint = db.query(Sprint).filter(Sprint.id == sprint_id).first()
+    
+    if not sprint:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Sprint not found"
+        )
+    
+    items = []
+    for item in sprint.backlog_items:
+        items.append({
+            "id": str(item.id),
+            "story_id": str(item.story_id),
+            "story_title": item.story.title if item.story else None,
+            "story_points": item.story.story_points if item.story else 0,
+            "priority_order": item.priority_order,
+            "status": item.status.value
+        })
+    
+    sprint_service = SprintService()
+    burndown = sprint_service.generate_burndown_data(sprint, sprint.backlog_items)
+    
+    return {
+        "id": str(sprint.id),
+        "name": sprint.name,
+        "start_date": sprint.start_date.isoformat(),
+        "end_date": sprint.end_date.isoformat(),
+        "goal": sprint.goal,
+        "status": sprint.status.value,
+        "backlog_items": items,
+        "burndown_data": burndown
+    }
+
+# ============================================
+# FEATURE 5: BACKEND API GENERATION
+# ============================================
+
+@router.post("/generate-api")
+async def generate_backend_api(
+    request: RequirementIDsRequest,
+    db: Session = Depends(get_db)
+):
+    """Generate FastAPI endpoints from requirements."""
+    try:
+        requirements = db.query(Requirement).filter(
+            Requirement.id.in_(request.requirement_ids)
+        ).all()
+        
+        if not requirements:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No requirements found"
+            )
+        
+        api_generator = APIGeneratorService()
+        
+        requirements_data = [
+            {
+                "title": req.title,
+                "description": req.description,
+                "category": req.category.value,
+                "priority": req.priority.value,
+                "acceptance_criteria": req.acceptance_criteria
+            }
+            for req in requirements
+        ]
+        
+        api_endpoints = await api_generator.generate_api_endpoints(requirements_data)
+        db_schema = await api_generator.generate_database_schema(requirements_data)
+        
+        return {
+            "requirements_count": len(requirements),
+            "api_endpoints": api_endpoints,
+            "database_schema": db_schema
+        }
+        
+    except Exception as e:
+        logger.error(f"Error generating API endpoints: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to generate API endpoints: {str(e)}"
+        )
+
+# ============================================
+# FEATURE 6: FRONTEND COMPONENT GENERATION
+# ============================================
+
+@router.post("/generate-frontend")
+async def generate_frontend_components(
+    request: RequirementIDsRequest,
+    db: Session = Depends(get_db)
+):
+    """Generate React components from requirements."""
+    try:
+        requirements = db.query(Requirement).filter(
+            Requirement.id.in_(request.requirement_ids)
+        ).all()
+        
+        if not requirements:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No requirements found"
+            )
+        
+        frontend_generator = FrontendGeneratorService()
+        
+        requirements_data = [
+            {
+                "title": req.title,
+                "description": req.description,
+                "category": req.category.value,
+                "priority": req.priority.value,
+                "acceptance_criteria": req.acceptance_criteria
+            }
+            for req in requirements
+        ]
+        
+        components = await frontend_generator.generate_react_component(requirements_data)
+        ts_types = await frontend_generator.generate_typescript_types(requirements_data)
+        api_service = await frontend_generator.generate_api_service(requirements_data)
+        
+        return {
+            "requirements_count": len(requirements),
+            "components": components,
+            "typescript_types": ts_types,
+            "api_service": api_service
+        }
+        
+    except Exception as e:
+        logger.error(f"Error generating frontend components: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to generate frontend components: {str(e)}"
+        )
+
+# ============================================
+# FEATURE 7: PULL REQUEST REVIEW
+# ============================================
+
+@router.post("/pr-review")
+async def review_pull_request(
+    request: PRReviewRequest
+):
+    """Review a pull request using AI."""
+    try:
+        pr_service = PRReviewService()
+        result = await pr_service.review_pr({
+            "title": request.title,
+            "description": request.description,
+            "changes": request.changes
+        })
+        return result
+    except Exception as e:
+        logger.error(f"Error reviewing PR: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to review PR: {str(e)}"
+        )
+
+# ============================================
+# FEATURE 8: DOCUMENTATION GENERATION
+# ============================================
+
+@router.post("/docs/readme")
+async def generate_readme(
+    request: ReadmeRequest,
+    db: Session = Depends(get_db)
+):
+    """Generate README.md for the project."""
+    try:
+        docs_service = DocsService()
+        readme = await docs_service.generate_readme({
+            "name": request.name,
+            "description": request.description,
+            "features": request.features,
+            "tech_stack": request.tech_stack
+        })
+        return {"readme": readme}
+    except Exception as e:
+        logger.error(f"Error generating README: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to generate README: {str(e)}"
+        )
+
+# ============================================
+# FEATURE 9: TEST CASE GENERATION
+# ============================================
+
+@router.post("/tests/generate")
+async def generate_tests(
+    request: TestGenerateRequest,
+    db: Session = Depends(get_db)
+):
+    """Generate test cases from requirements."""
+    try:
+        requirements = db.query(Requirement).filter(
+            Requirement.id.in_(request.requirement_ids)
+        ).all()
+        
+        test_service = TestGeneratorService()
+        test_cases = await test_service.generate_test_cases([
+            {
+                "title": req.title,
+                "description": req.description,
+                "acceptance_criteria": req.acceptance_criteria
+            }
+            for req in requirements
+        ])
+        
+        return {
+            "requirements_count": len(requirements),
+            "test_cases": test_cases
+        }
+    except Exception as e:
+        logger.error(f"Error generating tests: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to generate tests: {str(e)}"
+        )
+
+# ============================================
+# FEATURE 10: PROJECT PROGRESS TRACKING
+# ============================================
+
+@router.get("/tracking/overview")
+async def get_project_overview(
+    db: Session = Depends(get_db)
+):
+    """Get overall project progress."""
+    try:
+        tracking = TrackingService()
+        return tracking.get_project_overview(db)
+    except Exception as e:
+        logger.error(f"Error getting project overview: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to get overview: {str(e)}"
+        )
+
+@router.get("/tracking/velocity")
+async def get_sprint_velocity(
+    db: Session = Depends(get_db)
+):
+    """Get sprint velocity data."""
+    try:
+        tracking = TrackingService()
+        return tracking.get_sprint_velocity(db)
+    except Exception as e:
+        logger.error(f"Error getting velocity: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to get velocity: {str(e)}"
+        )
+
+# ============================================
+# FEATURE 11: RAG CHATBOT
+# ============================================
+
+@router.post("/chat")
+async def chat_with_project(
+    request: ChatRequest,
+    db: Session = Depends(get_db)
+):
+    """Chat with the project knowledge base."""
+    try:
+        rag_service = RAGService()
+        
+        # Add project data to context
+        requirements = db.query(Requirement).all()
+        stories = db.query(UserStory).all()
+        sprints = db.query(Sprint).all()
+        
+        context_data = {
+            "requirements": [
+                {"title": r.title, "description": r.description}
+                for r in requirements[:10]
+            ],
+            "stories": [
+                {"title": s.title, "description": s.description}
+                for s in stories[:10]
+            ],
+            "sprints": [
+                {"name": s.name, "goal": s.goal}
+                for s in sprints[:5]
+            ]
+        }
+        
+        if request.context:
+            try:
+                context_data.update(json.loads(request.context))
+            except:
+                pass
+        
+        await rag_service.add_to_context(context_data)
+        answer = await rag_service.ask_question(request.question, json.dumps(context_data))
+        
+        return {
+            "question": request.question,
+            "answer": answer
+        }
+    except Exception as e:
+        logger.error(f"Error in chat: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to process chat: {str(e)}"
+        )
+
+# ============================================
+# FEATURE 12: GITHUB & SLACK INTEGRATION
+# ============================================
+
+@router.post("/integrations/slack")
+async def send_slack_notification(
+    request: SlackRequest
+):
+    """Send a Slack notification."""
+    try:
+        integration = IntegrationService()
+        result = await integration.notify_slack(request.message, request.channel)
+        return {"success": result}
+    except Exception as e:
+        logger.error(f"Error sending Slack notification: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to send Slack notification: {str(e)}"
+        )
+
+@router.post("/integrations/github/pr-comment")
+async def add_pr_comment(
+    request: PRCommentRequest
+):
+    """Add a comment to a GitHub PR."""
+    try:
+        integration = IntegrationService()
+        result = await integration.create_github_pr_comment(
+            request.repo,
+            request.pr_number,
+            request.comment
+        )
+        return {"success": result}
+    except Exception as e:
+        logger.error(f"Error adding PR comment: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to add PR comment: {str(e)}"
         )

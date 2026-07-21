@@ -1,0 +1,27 @@
+/* Additional styles if needed */
+.output-area::-webkit-scrollbar {
+    width: 8px;
+}
+.output-area::-webkit-scrollbar-track {
+    background: #2d2d44;
+    border-radius: 4px;
+}
+.output-area::-webkit-scrollbar-thumb {
+    background: #4a4a6a;
+    border-radius: 4px;
+}
+.output-area::-webkit-scrollbar-thumb:hover {
+    background: #6a6a8a;
+}
+
+/* Loading animation */
+.loading-dots::after {
+    content: '';
+    animation: dots 1.5s steps(4, end) infinite;
+}
+@keyframes dots {
+    0% { content: ''; }
+    25% { content: '.'; }
+    50% { content: '..'; }
+    75% { content: '...'; }
+}

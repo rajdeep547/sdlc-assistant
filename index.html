@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI SDLC Assistant</title>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <style>
+        /* Custom styles */
+        .feature-card {
+            transition: all 0.3s ease;
+        }
+        .feature-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+        }
+        .loading-spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #3b82f6;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+            display: inline-block;
+        }
+        @keyframes spin {
+            0% {
+                transform: rotate(0deg);
+            }
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+        .output-area {
+            background: #1e1e2e;
+            color: #cdd6f4;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+            max-height: 500px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        .tab-active {
+            background: #3b82f6;
+            color: white;
+        }
+        .tab-inactive {
+            background: #e5e7eb;
+            color: #4b5563;
+        }
+        .tab-inactive:hover {
+            background: #d1d5db;
+        }
+    </style>
+</head>
+<body>
+    <div class="min-h-screen bg-gray-50">
+        <!-- Header -->
+        <header class="bg-gradient-to-r from-blue-600 to-purple-600 shadow-lg">
+            <div class="max-w-7xl mx-auto px-4 py-6">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center space-x-3">
+                        <i class="fas fa-robot text-white text-3xl"></i>
+                        <h1 class="text-2xl font-bold text-white">AI SDLC Assistant</h1>
+                        <span class="bg-green-400 text-green-800 text-xs px-2 py-1 rounded-full">v2.0</span>
+                    </div>
+                    <div class="flex items-center space-x-4">
+                        <span class="text-white text-sm hidden md:inline">
+                            <i class="fas fa-circle text-green-400 text-xs mr-1"></i>
+                            API: {{apiStatus}}
+                        </span>
+                        <button onclick="checkAPI()" class="bg-white/20 hover:bg-white/30 text-white px-4 py-2 rounded-lg transition">
+                            <i class="fas fa-sync-alt mr-2"></i>Check API
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <div class="max-w-7xl mx-auto px-4 py-8">
+            <!-- Stats -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+                <div class="bg-white rounded-xl shadow p-4 border-l-4 border-blue-500">
+                    <p class="text-gray-500 text-sm">Total Features</p>
+                    <p class="text-2xl font-bold text-gray-800">12</p>
+                </div>
+                <div class="bg-white rounded-xl shadow p-4 border-l-4 border-green-500">
+                    <p class="text-gray-500 text-sm">API Endpoints</p>
+                    <p class="text-2xl font-bold text-gray-800">15+</p>
+                </div>
+                <div class="bg-white rounded-xl shadow p-4 border-l-4 border-purple-500">
+                    <p class="text-gray-500 text-sm">AI Models</p>
+                    <p class="text-2xl font-bold text-gray-800">Groq</p>
+                </div>
+                <div class="bg-white rounded-xl shadow p-4 border-l-4 border-yellow-500">
+                    <p class="text-gray-500 text-sm">Status</p>
+                    <p class="text-2xl font-bold text-green-600" id="apiStatusText">● Online</p>
+                </div>
+            </div>
+
+            <!-- Tabs -->
+            <div class="bg-white rounded-xl shadow-lg overflow-hidden">
+                <div class="flex flex-wrap border-b" id="tabHeaders">
+                    <button class="tab-btn px-6 py-3 text-sm font-medium transition-all" data-tab="requirements" onclick="switchTab('requirements')">
+                        <i class="fas fa-list-ul mr-2"></i>Requirements
+                    </button>
+                    <button class="tab-btn px-6 py-3 text-sm font-medium transition-all" data-tab="stories" onclick="switchTab('stories')">
+                        <i class="fas fa-book-open mr-2"></i>Stories
+                    </button>
+                    <button class="tab-btn px-6 py-3 text-sm font-medium transition-all" data-tab="uml" onclick="switchTab('uml')">
+                        <i class="fas fa-project-diagram mr-2"></i>UML
+                    </button>
+                    <button class="tab-btn px-6 py-3 text-sm font-medium transition-all" data-tab="sprint" onclick="switchTab('sprint')">
+                        <i class="fas fa-calendar-check mr-2"></i>Sprints
+                    </button>
+                    <button class="tab-btn px-6 py-3 text-sm font-medium transition-all" data-tab="api" onclick="switchTab('api')">
+                        <i class="fas fa-code mr-2"></i>API Gen
+                    </button>
+                    <button class="tab-btn px-6 py-3 text-sm font-medium transition-all" data-tab="frontend" onclick="switchTab('frontend')">
+                        <i class="fab fa-react mr-2"></i>Frontend
+                    </button>
+                    <button class="tab-btn px-6 py-3 text-sm font-medium transition-all" data-tab="pr" onclick="switchTab('pr')">
+                        <i class="fas fa-code-branch mr-2"></i>PR Review
+                    </button>
+                    <button class="tab-btn px-6 py-3 text-sm font-medium transition-all" data-tab="docs" onclick="switchTab('docs')">
+                        <i class="fas fa-file-alt mr-2"></i>Docs
+                    </button>
+                    <button class="tab-btn px-6 py-3 text-sm font-medium transition-all" data-tab="tests" onclick="switchTab('tests')">
+                        <i class="fas fa-check-circle mr-2"></i>Tests
+                    </button>
+                    <button class="tab-btn px-6 py-3 text-sm font-medium transition-all" data-tab="tracking" onclick="switchTab('tracking')">
+                        <i class="fas fa-chart-line mr-2"></i>Tracking
+                    </button>
+                    <button class="tab-btn px-6 py-3 text-sm font-medium transition-all" data-tab="chat" onclick="switchTab('chat')">
+                        <i class="fas fa-comment-dots mr-2"></i>Chat
+                    </button>
+                    <button class="tab-btn px-6 py-3 text-sm font-medium transition-all" data-tab="integrations" onclick="switchTab('integrations')">
+                        <i class="fas fa-plug mr-2"></i>Integrations
+                    </button>
+                </div>
+
+                <!-- Tab Content -->
+                <div class="p-6">
+                    <!-- Feature 1: Requirements -->
+                    <div id="tab-requirements" class="tab-content">
+                        <h2 class="text-xl font-bold mb-4"><i class="fas fa-list-ul text-blue-600 mr-2"></i>AI Requirements Generation</h2>
+                        <p class="text-gray-600 mb-4">Generate structured requirements from your project description.</p>
+                        <div class="space-y-4">
+                            <textarea id="reqDescription" rows="4" class="w-full border rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="Describe your project..."></textarea>
+                            <button onclick="generateRequirements()" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg transition">
+                                <i class="fas fa-wand-magic-sparkles mr-2"></i>Generate Requirements
+                            </button>
+                            <div id="reqOutput" class="output-area rounded-lg p-4 hidden"></div>
+                        </div>
+                    </div>
+
+                    <!-- Feature 2: Stories -->
+                    <div id="tab-stories" class="tab-content hidden">
+                        <h2 class="text-xl font-bold mb-4"><i class="fas fa-book-open text-green-600 mr-2"></i>AI User Stories</h2>
+                        <p class="text-gray-600 mb-4">Generate user stories from requirements.</p>
+                        <div class="space-y-4">
+                            <input id="storyReqIds" type="text" class="w-full border rounded-lg p-3" placeholder="Enter requirement IDs (comma separated)" />
+                            <button onclick="generateStories()" class="bg-green-600 hover:bg-green-700 text-white px-6 py-2 rounded-lg transition">
+                                <i class="fas fa-wand-magic-sparkles mr-2"></i>Generate Stories
+                            </button>
+                            <div id="storyOutput" class="output-area rounded-lg p-4 hidden"></div>
+                        </div>
+                    </div>
+
+                    <!-- Feature 3: UML -->
+                    <div id="tab-uml" class="tab-content hidden">
+                        <h2 class="text-xl font-bold mb-4"><i class="fas fa-project-diagram text-purple-600 mr-2"></i>UML Diagrams</h2>
+                        <p class="text-gray-600 mb-4">Generate PlantUML diagrams from requirements.</p>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <button onclick="generateUML('class')" class="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg transition">
+                                <i class="fas fa-diagram-project mr-2"></i>Class Diagram
+                            </button>
+                            <button onclick="generateUML('sequence')" class="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg transition">
+                                <i class="fas fa-arrow-right-arrow-left mr-2"></i>Sequence Diagram
+                            </button>
+                            <button onclick="generateUML('use-case')" class="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg transition">
+                                <i class="fas fa-users mr-2"></i>Use Case Diagram
+                            </button>
+                        </div>
+                        <div class="mt-4">
+                            <input id="umlReqIds" type="text" class="w-full border rounded-lg p-3" placeholder="Enter requirement IDs (comma separated)" />
+                        </div>
+                        <div id="umlOutput" class="output-area rounded-lg p-4 hidden mt-4"></div>
+                    </div>
+
+                    <!-- Feature 4: Sprint -->
+                    <div id="tab-sprint" class="tab-content hidden">
+                        <h2 class="text-xl font-bold mb-4"><i class="fas fa-calendar-check text-orange-600 mr-2"></i>Sprint Planning</h2>
+                        <p class="text-gray-600 mb-4">Create and manage sprints.</p>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium mb-1">Sprint Name</label>
+                                <input id="sprintName" type="text" class="w-full border rounded-lg p-2" placeholder="Sprint 1" />
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium mb-1">Goal</label>
+                                <input id="sprintGoal" type="text" class="w-full border rounded-lg p-2" placeholder="Complete core features" />
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium mb-1">Start Date</label>
+                                <input id="sprintStart" type="date" class="w-full border rounded-lg p-2" />
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium mb-1">End Date</label>
+                                <input id="sprintEnd" type="date" class="w-full border rounded-lg p-2" />
+                            </div>
+                        </div>
+                        <div class="mt-4">
+                            <input id="sprintStoryIds" type="text" class="w-full border rounded-lg p-2" placeholder="Story IDs (comma separated)" />
+                        </div>
+                        <button onclick="createSprint()" class="mt-4 bg-orange-600 hover:bg-orange-700 text-white px-6 py-2 rounded-lg transition">
+                            <i class="fas fa-plus mr-2"></i>Create Sprint
+                        </button>
+                        <div id="sprintOutput" class="output-area rounded-lg p-4 hidden mt-4"></div>
+                    </div>
+
+                    <!-- Feature 5: Backend API -->
+                    <div id="tab-api" class="tab-content hidden">
+                        <h2 class="text-xl font-bold mb-4"><i class="fas fa-code text-red-600 mr-2"></i>Backend API Generation</h2>
+                        <p class="text-gray-600 mb-4">Generate FastAPI endpoints from requirements.</p>
+                        <div class="space-y-4">
+                            <input id="apiReqIds" type="text" class="w-full border rounded-lg p-3" placeholder="Enter requirement IDs (comma separated)" />
+                            <button onclick="generateAPI()" class="bg-red-600 hover:bg-red-700 text-white px-6 py-2 rounded-lg transition">
+                                <i class="fas fa-code mr-2"></i>Generate API
+                            </button>
+                            <div id="apiOutput" class="output-area rounded-lg p-4 hidden"></div>
+                        </div>
+                    </div>
+
+                    <!-- Feature 6: Frontend -->
+                    <div id="tab-frontend" class="tab-content hidden">
+                        <h2 class="text-xl font-bold mb-4"><i class="fab fa-react text-cyan-600 mr-2"></i>Frontend Components</h2>
+                        <p class="text-gray-600 mb-4">Generate React components from requirements.</p>
+                        <div class="space-y-4">
+                            <input id="frontendReqIds" type="text" class="w-full border rounded-lg p-3" placeholder="Enter requirement IDs (comma separated)" />
+                            <button onclick="generateFrontend()" class="bg-cyan-600 hover:bg-cyan-700 text-white px-6 py-2 rounded-lg transition">
+                                <i class="fab fa-react mr-2"></i>Generate Components
+                            </button>
+                            <div id="frontendOutput" class="output-area rounded-lg p-4 hidden"></div>
+                        </div>
+                    </div>
+
+                    <!-- Feature 7: PR Review -->
+                    <div id="tab-pr" class="tab-content hidden">
+                        <h2 class="text-xl font-bold mb-4"><i class="fas fa-code-branch text-indigo-600 mr-2"></i>PR Review</h2>
+                        <p class="text-gray-600 mb-4">Get AI-powered code review feedback.</p>
+                        <div class="space-y-4">
+                            <input id="prTitle" type="text" class="w-full border rounded-lg p-3" placeholder="PR Title" />
+                            <textarea id="prDescription" rows="3" class="w-full border rounded-lg p-3" placeholder="PR Description"></textarea>
+                            <textarea id="prChanges" rows="5" class="w-full border rounded-lg p-3" placeholder="Code changes (diff)"></textarea>
+                            <button onclick="reviewPR()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-lg transition">
+                                <i class="fas fa-search mr-2"></i>Review PR
+                            </button>
+                            <div id="prOutput" class="output-area rounded-lg p-4 hidden"></div>
+                        </div>
+                    </div>
+
+                    <!-- Feature 8: Docs -->
+                    <div id="tab-docs" class="tab-content hidden">
+                        <h2 class="text-xl font-bold mb-4"><i class="fas fa-file-alt text-blue-600 mr-2"></i>Documentation Generator</h2>
+                        <p class="text-gray-600 mb-4">Generate README.md and API documentation.</p>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium mb-1">Project Name</label>
+                                <input id="docName" type="text" class="w-full border rounded-lg p-2" placeholder="My Project" />
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium mb-1">Description</label>
+                                <input id="docDesc" type="text" class="w-full border rounded-lg p-2" placeholder="Project description" />
+                            </div>
+                        </div>
+                        <div class="mt-4">
+                            <input id="docFeatures" type="text" class="w-full border rounded-lg p-2" placeholder="Features (comma separated)" />
+                        </div>
+                        <div class="mt-4">
+                            <input id="docTech" type="text" class="w-full border rounded-lg p-2" placeholder="Tech Stack (comma separated)" />
+                        </div>
+                        <button onclick="generateReadme()" class="mt-4 bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg transition">
+                            <i class="fas fa-file-alt mr-2"></i>Generate README
+                        </button>
+                        <div id="docsOutput" class="output-area rounded-lg p-4 hidden mt-4"></div>
+                    </div>
+
+                    <!-- Feature 9: Tests -->
+                    <div id="tab-tests" class="tab-content hidden">
+                        <h2 class="text-xl font-bold mb-4"><i class="fas fa-check-circle text-green-600 mr-2"></i>Test Case Generation</h2>
+                        <p class="text-gray-600 mb-4">Generate test cases from requirements.</p>
+                        <div class="space-y-4">
+                            <input id="testReqIds" type="text" class="w-full border rounded-lg p-3" placeholder="Enter requirement IDs (comma separated)" />
+                            <button onclick="generateTests()" class="bg-green-600 hover:bg-green-700 text-white px-6 py-2 rounded-lg transition">
+                                <i class="fas fa-check-circle mr-2"></i>Generate Tests
+                            </button>
+                            <div id="testsOutput" class="output-area rounded-lg p-4 hidden"></div>
+                        </div>
+                    </div>
+
+                    <!-- Feature 10: Tracking -->
+                    <div id="tab-tracking" class="tab-content hidden">
+                        <h2 class="text-xl font-bold mb-4"><i class="fas fa-chart-line text-purple-600 mr-2"></i>Project Tracking</h2>
+                        <p class="text-gray-600 mb-4">View project progress and metrics.</p>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <button onclick="getOverview()" class="bg-purple-600 hover:bg-purple-700 text-white px-6 py-2 rounded-lg transition">
+                                <i class="fas fa-chart-simple mr-2"></i>Get Overview
+                            </button>
+                            <button onclick="getVelocity()" class="bg-purple-600 hover:bg-purple-700 text-white px-6 py-2 rounded-lg transition">
+                                <i class="fas fa-gauge-high mr-2"></i>Get Velocity
+                            </button>
+                        </div>
+                        <div id="trackingOutput" class="output-area rounded-lg p-4 hidden mt-4"></div>
+                    </div>
+
+                    <!-- Feature 11: Chat -->
+                    <div id="tab-chat" class="tab-content hidden">
+                        <h2 class="text-xl font-bold mb-4"><i class="fas fa-comment-dots text-blue-600 mr-2"></i>RAG Chatbot</h2>
+                        <p class="text-gray-600 mb-4">Ask questions about your project.</p>
+                        <div class="space-y-4">
+                            <input id="chatQuestion" type="text" class="w-full border rounded-lg p-3" placeholder="Ask a question about your project..." />
+                            <button onclick="askChat()" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg transition">
+                                <i class="fas fa-paper-plane mr-2"></i>Ask
+                            </button>
+                            <div id="chatOutput" class="output-area rounded-lg p-4 hidden"></div>
+                        </div>
+                    </div>
+
+                    <!-- Feature 12: Integrations -->
+                    <div id="tab-integrations" class="tab-content hidden">
+                        <h2 class="text-xl font-bold mb-4"><i class="fas fa-plug text-gray-600 mr-2"></i>GitHub & Slack</h2>
+                        <p class="text-gray-600 mb-4">Send notifications and comments.</p>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div class="border rounded-lg p-4">
+                                <h3 class="font-bold mb-2"><i class="fab fa-slack text-purple-600 mr-2"></i>Slack</h3>
+                                <textarea id="slackMessage" rows="3" class="w-full border rounded-lg p-2" placeholder="Message to send..."></textarea>
+                                <input id="slackChannel" type="text" class="w-full border rounded-lg p-2 mt-2" placeholder="#channel" />
+                                <button onclick="sendSlack()" class="mt-3 bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg transition">
+                                    <i class="fab fa-slack mr-2"></i>Send to Slack
+                                </button>
+                                <div id="slackOutput" class="output-area rounded-lg p-2 mt-2 hidden text-sm"></div>
+                            </div>
+                            <div class="border rounded-lg p-4">
+                                <h3 class="font-bold mb-2"><i class="fab fa-github text-gray-800 mr-2"></i>GitHub PR</h3>
+                                <input id="ghRepo" type="text" class="w-full border rounded-lg p-2" placeholder="owner/repo" />
+                                <input id="ghPrNumber" type="number" class="w-full border rounded-lg p-2 mt-2" placeholder="PR number" />
+                                <textarea id="ghComment" rows="3" class="w-full border rounded-lg p-2 mt-2" placeholder="Comment..."></textarea>
+                                <button onclick="postPRComment()" class="mt-3 bg-gray-800 hover:bg-gray-900 text-white px-4 py-2 rounded-lg transition">
+                                    <i class="fab fa-github mr-2"></i>Post Comment
+                                </button>
+                                <div id="ghOutput" class="output-area rounded-lg p-2 mt-2 hidden text-sm"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer -->
+        <footer class="text-center py-6 text-gray-500 text-sm">
+            <p>AI SDLC Assistant v2.0 | Built with FastAPI, Groq AI, and ❤️</p>
+        </footer>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>

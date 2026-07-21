@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Login - AI SDLC Assistant</title>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <style>
+        .auth-card {
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.1);
+            padding: 40px;
+            max-width: 420px;
+            width: 100%;
+        }
+        .auth-input {
+            width: 100%;
+            padding: 12px 16px;
+            border: 2px solid #e5e7eb;
+            border-radius: 8px;
+            transition: all 0.2s ease;
+            font-size: 14px;
+        }
+        .auth-input:focus {
+            border-color: #3b82f6;
+            outline: none;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+        }
+        .auth-btn {
+            width: 100%;
+            padding: 12px;
+            background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .auth-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 20px rgba(59, 130, 246, 0.3);
+        }
+        .auth-btn:disabled {
+            opacity: 0.7;
+            cursor: not-allowed;
+            transform: none;
+        }
+        .toggle-link {
+            color: #3b82f6;
+            cursor: pointer;
+            font-weight: 500;
+        }
+        .toggle-link:hover {
+            text-decoration: underline;
+        }
+        .error-message {
+            color: #ef4444;
+            font-size: 14px;
+            margin-top: 8px;
+        }
+        .success-message {
+            color: #22c55e;
+            font-size: 14px;
+            margin-top: 8px;
+        }
+        .loading-spinner-small {
+            border: 2px solid #f3f3f3;
+            border-top: 2px solid #3b82f6;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+            display: inline-block;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-blue-50 to-purple-50 flex items-center justify-center p-4">
+    <div class="auth-card">
+        <!-- Logo -->
+        <div class="text-center mb-8">
+            <div class="w-16 h-16 bg-gradient-to-br from-blue-500 to-purple-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
+                <i class="fas fa-robot text-white text-3xl"></i>
+            </div>
+            <h1 class="text-2xl font-bold text-gray-800">AI SDLC Assistant</h1>
+            <p class="text-gray-500 text-sm mt-1" id="auth-subtitle">Sign in to your account</p>
+        </div>
+
+        <!-- Form -->
+        <form id="auth-form" class="space-y-4">
+            <!-- Register Fields -->
+            <div id="register-fields" class="hidden space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Full Name</label>
+                    <input type="text" id="full-name" placeholder="John Doe" class="auth-input" />
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Username</label>
+                    <input type="text" id="username" placeholder="johndoe" class="auth-input" />
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Email Address</label>
+                <input type="email" id="email" placeholder="you@example.com" class="auth-input" required />
+            </div>
+
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Password</label>
+                <input type="password" id="password" placeholder="••••••••" class="auth-input" required />
+            </div>
+
+            <div id="error-message" class="error-message hidden"></div>
+            <div id="success-message" class="success-message hidden"></div>
+
+            <button type="submit" id="auth-btn" class="auth-btn">
+                <span id="auth-btn-text">Sign In</span>
+                <span id="auth-btn-loader" class="hidden"><div class="loading-spinner-small"></div></span>
+            </button>
+        </form>
+
+        <!-- Toggle between Login/Register -->
+        <div class="text-center mt-6 text-sm text-gray-600">
+            <span id="toggle-text">Don't have an account?</span>
+            <span id="toggle-link" class="toggle-link">Create one</span>
+        </div>
+
+        <!-- Back to Home -->
+        <div class="text-center mt-4">
+            <a href="index.html" class="text-sm text-gray-500 hover:text-gray-700">
+                <i class="fas fa-arrow-left mr-1"></i> Back to Home
+            </a>
+        </div>
+    </div>
+
+    <script>
+        // ============================================
+        // CONFIGURATION
+        // ============================================
+
+        const API_BASE = 'http://localhost:8000/api/v1/auth';
+        let isLogin = true;
+
+        // ============================================
+        // DOM ELEMENTS
+        // ============================================
+
+        const form = document.getElementById('auth-form');
+        const emailInput = document.getElementById('email');
+        const passwordInput = document.getElementById('password');
+        const fullNameInput = document.getElementById('full-name');
+        const usernameInput = document.getElementById('username');
+        const registerFields = document.getElementById('register-fields');
+        const authBtn = document.getElementById('auth-btn');
+        const authBtnText = document.getElementById('auth-btn-text');
+        const authBtnLoader = document.getElementById('auth-btn-loader');
+        const errorMessage = document.getElementById('error-message');
+        const successMessage = document.getElementById('success-message');
+        const toggleLink = document.getElementById('toggle-link');
+        const toggleText = document.getElementById('toggle-text');
+        const authSubtitle = document.getElementById('auth-subtitle');
+
+        // ============================================
+        // TOGGLE LOGIN / REGISTER
+        // ============================================
+
+        toggleLink.addEventListener('click', () => {
+            isLogin = !isLogin;
+            
+            if (isLogin) {
+                registerFields.classList.add('hidden');
+                authBtnText.textContent = 'Sign In';
+                toggleText.textContent = "Don't have an account?";
+                toggleLink.textContent = 'Create one';
+                authSubtitle.textContent = 'Sign in to your account';
+                document.querySelector('.auth-card').style.maxWidth = '420px';
+            } else {
+                registerFields.classList.remove('hidden');
+                authBtnText.textContent = 'Create Account';
+                toggleText.textContent = 'Already have an account?';
+                toggleLink.textContent = 'Sign in';
+                authSubtitle.textContent = 'Create your account';
+                document.querySelector('.auth-card').style.maxWidth = '460px';
+            }
+            
+            errorMessage.classList.add('hidden');
+            successMessage.classList.add('hidden');
+        });
+
+        // ============================================
+        // FORM SUBMISSION
+        // ============================================
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            authBtn.disabled = true;
+            authBtnText.classList.add('hidden');
+            authBtnLoader.classList.remove('hidden');
+            errorMessage.classList.add('hidden');
+            successMessage.classList.add('hidden');
+            
+            try {
+                let response;
+                
+                if (isLogin) {
+                    response = await fetch(`${API_BASE}/login`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            email: emailInput.value.trim(),
+                            password: passwordInput.value
+                        })
+                    });
+                } else {
+                    response = await fetch(`${API_BASE}/register`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            email: emailInput.value.trim(),
+                            username: usernameInput.value.trim(),
+                            password: passwordInput.value,
+                            full_name: fullNameInput.value.trim()
+                        })
+                    });
+                }
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    successMessage.textContent = isLogin ? 'Login successful! Redirecting...' : 'Account created! Logging in...';
+                    successMessage.classList.remove('hidden');
+                    
+                    if (data.access_token) {
+                        localStorage.setItem('access_token', data.access_token);
+                        localStorage.setItem('user', JSON.stringify(data.user));
+                    }
+                    
+                    setTimeout(() => {
+                        window.location.href = 'index.html';
+                    }, 1500);
+                    
+                } else {
+                    errorMessage.textContent = data.detail || 'Something went wrong. Please try again.';
+                    errorMessage.classList.remove('hidden');
+                }
+                
+            } catch (error) {
+                errorMessage.textContent = 'Network error. Please check your connection.';
+                errorMessage.classList.remove('hidden');
+            } finally {
+                authBtn.disabled = false;
+                authBtnText.classList.remove('hidden');
+                authBtnLoader.classList.add('hidden');
+            }
+        });
+
+        // ============================================
+        // CHECK IF ALREADY LOGGED IN
+        // ============================================
+
+        const token = localStorage.getItem('access_token');
+        if (token) {
+            fetch('http://localhost:8000/api/v1/auth/me', {
+                headers: { 'Authorization': `Bearer ${token}` }
+            })
+            .then(response => {
+                if (response.ok) {
+                    window.location.href = 'index.html';
+                } else {
+                    localStorage.removeItem('access_token');
+                    localStorage.removeItem('user');
+                }
+            });
+        }
+    </script>
+</body>
+</html>

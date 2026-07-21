@@ -1,5 +1,5 @@
 """
-AI Service using Groq API directly (no LangChain dependency).
+AI Service using Groq API directly.
 """
 
 import json
@@ -13,20 +13,45 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 class AIService:
-    """AI Service for generating SDLC artifacts using Groq directly."""
+    """AI Service for generating SDLC artifacts using Groq."""
     
     def __init__(self):
-        """Initialize Groq client."""
         self.client = groq.Groq(api_key=settings.GROQ_API_KEY)
         self.model = settings.GROQ_MODEL
         self.temperature = settings.GROQ_TEMPERATURE
         self.max_tokens = settings.GROQ_MAX_TOKENS
         logger.info(f"✅ AI Service initialized with Groq model: {self.model}")
     
+    def _map_category(self, category: str) -> str:
+        """Map AI-generated category to valid enum values."""
+        valid_categories = {
+            "functional": "functional",
+            "non-functional": "non-functional",
+            "security": "security",
+            "performance": "performance",
+            "user experience": "non-functional",
+            "usability": "non-functional",
+            "accessibility": "non-functional",
+            "ui": "functional",
+            "ux": "non-functional",
+            "frontend": "functional",
+            "backend": "functional",
+        }
+        
+        category_lower = category.lower().strip()
+        if category_lower in valid_categories:
+            return valid_categories[category_lower]
+        
+        for valid in ["functional", "security", "performance"]:
+            if valid in category_lower:
+                return valid
+        
+        return "non-functional"
+    
     async def generate_requirements(self, project_description: str) -> List[Dict]:
         """Generate requirements from project description."""
         
-        prompt = f"""You are a Senior Software Requirements Engineer with 15+ years of experience.
+        prompt = f"""You are a Senior Software Requirements Engineer.
 
 Generate comprehensive requirements from this project description:
 
@@ -34,11 +59,13 @@ Generate comprehensive requirements from this project description:
 
 IMPORTANT: Return ONLY valid JSON. No other text. No markdown.
 
+Use ONLY these exact values for category: "functional", "non-functional", "security", "performance"
+
 Format:
 [
     {{
         "title": "Requirement Title",
-        "description": "Detailed description of what the system should do",
+        "description": "Detailed description",
         "category": "functional|non-functional|security|performance",
         "priority": "critical|high|medium|low",
         "acceptance_criteria": ["criterion 1", "criterion 2", "criterion 3"],
@@ -47,21 +74,16 @@ Format:
     }}
 ]
 
-Generate 5-8 requirements covering:
-- Core functionality (2-3)
-- Security (1-2)
-- Performance (1)
-- User experience (1)
+Generate 5-8 requirements.
 """
         
         try:
-            logger.info("🔄 Generating requirements with Groq...")
+            logger.info("🔄 Generating requirements...")
             
-            # Call Groq API directly
             response = self.client.chat.completions.create(
                 model=self.model,
                 messages=[
-                    {"role": "system", "content": "You are a Senior Software Requirements Engineer. Return only valid JSON."},
+                    {"role": "system", "content": "Return only valid JSON."},
                     {"role": "user", "content": prompt}
                 ],
                 temperature=self.temperature,
@@ -71,21 +93,28 @@ Generate 5-8 requirements covering:
             response_text = response.choices[0].message.content
             requirements = self._parse_response(response_text)
             
-            # Enrich with metadata
             enriched = []
             for idx, req in enumerate(requirements):
+                category = self._map_category(req.get("category", "functional"))
+                priority = req.get("priority", "medium").lower()
+                if priority not in ["critical", "high", "medium", "low"]:
+                    priority = "medium"
+                    
                 enriched.append({
-                    **req,
-                    "id": f"REQ-{idx + 1:03d}",
-                    "status": "draft",
-                    "created_at": datetime.utcnow().isoformat()
+                    "title": req.get("title", f"Requirement {idx + 1}"),
+                    "description": req.get("description", ""),
+                    "category": category,
+                    "priority": priority,
+                    "acceptance_criteria": req.get("acceptance_criteria", []),
+                    "dependencies": req.get("dependencies", []),
+                    "estimated_effort": req.get("estimated_effort", "M")
                 })
             
             logger.info(f"✅ Generated {len(enriched)} requirements")
             return enriched
             
         except Exception as e:
-            logger.error(f"❌ Error generating requirements: {e}")
+            logger.error(f"❌ Error: {e}")
             raise
     
     async def generate_user_stories(self, requirements: List[Dict]) -> List[Dict]:
@@ -93,14 +122,12 @@ Generate 5-8 requirements covering:
         
         req_text = json.dumps(requirements, indent=2)
         
-        prompt = f"""Convert these requirements to Agile user stories following INVEST principles.
+        prompt = f"""Convert these requirements to Agile user stories.
 
 Requirements:
 {req_text}
 
 IMPORTANT: Return ONLY valid JSON. No other text. No markdown.
-
-For each requirement, generate 1-2 user stories.
 
 Format:
 [
@@ -112,22 +139,15 @@ Format:
         "priority": "critical|high|medium|low"
     }}
 ]
-
-Story Points Guide:
-1 = Simple change, minimal logic
-2 = Basic feature, straightforward
-3 = Moderate complexity, multiple steps
-5 = Complex feature, several integrations
-8 = Very complex, many dependencies
 """
         
         try:
-            logger.info("🔄 Generating user stories with Groq...")
+            logger.info("🔄 Generating stories...")
             
             response = self.client.chat.completions.create(
                 model=self.model,
                 messages=[
-                    {"role": "system", "content": "You are an Agile Coach. Return only valid JSON."},
+                    {"role": "system", "content": "Return only valid JSON."},
                     {"role": "user", "content": prompt}
                 ],
                 temperature=self.temperature,
@@ -139,18 +159,23 @@ Story Points Guide:
             
             enriched = []
             for idx, story in enumerate(stories):
+                priority = story.get("priority", "medium").lower()
+                if priority not in ["critical", "high", "medium", "low"]:
+                    priority = "medium"
+                    
                 enriched.append({
-                    **story,
-                    "id": f"US-{idx + 1:03d}",
-                    "status": "draft",
-                    "created_at": datetime.utcnow().isoformat()
+                    "title": story.get("title", f"Story {idx + 1}"),
+                    "description": story.get("description", ""),
+                    "acceptance_criteria": story.get("acceptance_criteria", []),
+                    "story_points": story.get("story_points", 3),
+                    "priority": priority
                 })
             
             logger.info(f"✅ Generated {len(enriched)} user stories")
             return enriched
             
         except Exception as e:
-            logger.error(f"❌ Error generating stories: {e}")
+            logger.error(f"❌ Error: {e}")
             raise
     
     def _parse_response(self, response: str) -> List[Dict]:
@@ -160,31 +185,28 @@ Story Points Guide:
         except json.JSONDecodeError:
             pass
         
-        # Try to extract from markdown code blocks
         pattern = r'```(?:json)?\s*([\s\S]*?)\s*```'
         matches = re.findall(pattern, response)
         if matches:
             try:
                 return json.loads(matches[0])
-            except json.JSONDecodeError:
+            except:
                 pass
         
-        # Try to find array pattern
         pattern = r'\[\s*\{[\s\S]*\}\s*\]'
         match = re.search(pattern, response, re.DOTALL)
         if match:
             try:
                 return json.loads(match.group())
-            except json.JSONDecodeError:
+            except:
                 pass
         
-        # Try cleaning the response
         cleaned = re.sub(r'```json\s*', '', response)
         cleaned = re.sub(r'```\s*', '', cleaned)
         cleaned = cleaned.strip()
         
         try:
             return json.loads(cleaned)
-        except json.JSONDecodeError:
+        except:
             logger.error(f"❌ Could not parse JSON from: {response[:200]}...")
-            raise ValueError("Invalid JSON response from AI")
+            return []

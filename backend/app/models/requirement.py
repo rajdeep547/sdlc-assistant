@@ -23,12 +23,12 @@ class StatusEnum(str, enum.Enum):
     REVIEW = "review"
     APPROVED = "approved"
     IMPLEMENTED = "implemented"
+    REJECTED = "rejected"
 
 class Requirement(Base):
     __tablename__ = "requirements"
     
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    project_id = Column(UUID(as_uuid=True), nullable=True)
     title = Column(String(255), nullable=False)
     description = Column(Text, nullable=False)
     category = Column(Enum(CategoryEnum), nullable=False)
@@ -40,12 +40,14 @@ class Requirement(Base):
     created_by = Column(UUID(as_uuid=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+    
+    stories = relationship("UserStory", back_populates="requirement", cascade="all, delete-orphan")
 
 class UserStory(Base):
     __tablename__ = "user_stories"
     
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    requirement_id = Column(UUID(as_uuid=True), nullable=True)
+    requirement_id = Column(UUID(as_uuid=True), ForeignKey("requirements.id", ondelete="CASCADE"))
     title = Column(String(255), nullable=False)
     description = Column(Text, nullable=False)
     acceptance_criteria = Column(JSON, default=list)
@@ -54,3 +56,5 @@ class UserStory(Base):
     status = Column(Enum(StatusEnum), default=StatusEnum.DRAFT)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+    
+    requirement = relationship("Requirement", back_populates="stories")
