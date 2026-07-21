@@ -17,9 +17,9 @@ alembic==1.12.1
 # AI & MACHINE LEARNING
 # ============================================
 groq==0.4.2
-langchain==0.1.0
-langchain-groq==0.1.3
-langchain-community==0.0.10
+langchain==0.1.20
+langchain-community==0.0.38
+langchain-groq==0.1.10
 
 # ============================================
 # UTILITIES
