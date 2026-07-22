@@ -4,25 +4,26 @@ backend API generation, frontend component generation, PR review, documentation,
 test generation, tracking, RAG chatbot, and integrations.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Response
 from sqlalchemy.orm import Session
 from typing import List, Dict, Optional
 import json
 from pydantic import BaseModel
-from backend.app.core.database import get_db  # ✅ Fixed
-from backend.app.models.requirement import Requirement, UserStory, StatusEnum, PriorityEnum  # ✅ Fixed
-from backend.app.models.sprint import Sprint, SprintBacklogItem, SprintStatus, BacklogItemStatus  # ✅ Fixed
-from backend.app.services.ai_service import AIService  # ✅ Fixed
-from backend.app.services.uml_service import UMLService  # ✅ Fixed
-from backend.app.services.sprint_service import SprintService  # ✅ Fixed
-from backend.app.services.api_generator import APIGeneratorService  # ✅ Fixed
-from backend.app.services.frontend_generator import FrontendGeneratorService  # ✅ Fixed
-from backend.app.services.pr_review_service import PRReviewService  # ✅ Fixed
-from backend.app.services.docs_service import DocsService  # ✅ Fixed
-from backend.app.services.test_generator import TestGeneratorService  # ✅ Fixed
-from backend.app.services.tracking_service import TrackingService  # ✅ Fixed
-from backend.app.services.rag_service import RAGService  # ✅ Fixed
-from backend.app.services.integration_service import IntegrationService  # ✅ Fixed
+from app.core.database import get_db
+from app.models.project import Project
+from app.models.requirement import Requirement, UserStory, StatusEnum, PriorityEnum, CategoryEnum
+from app.models.sprint import Sprint, SprintBacklogItem, SprintStatus, BacklogItemStatus
+from app.services.ai_service import AIService
+from app.services.uml_service import UMLService
+from app.services.sprint_service import SprintService
+from app.services.api_generator import APIGeneratorService
+from app.services.frontend_generator import FrontendGeneratorService
+from app.services.pr_review_service import PRReviewService
+from app.services.docs_service import DocsService
+from app.services.test_generator import TestGeneratorService
+from app.services.tracking_service import TrackingService
+from app.services.rag_service import RAGService
+from app.services.integration_service import IntegrationService
 import logging
 
 router = APIRouter()
@@ -34,9 +35,11 @@ logger = logging.getLogger(__name__)
 
 class RequirementGenerateRequest(BaseModel):
     project_description: str
+    project_id: Optional[str] = None
 
 class RequirementResponse(BaseModel):
     id: str
+    project_id: Optional[str] = None
     title: str
     description: str
     category: str
@@ -53,6 +56,16 @@ class UserStoryResponse(BaseModel):
     story_points: int
     priority: str
     status: str
+
+class RequirementCreateRequest(BaseModel):
+    title: str
+    description: str
+    category: str
+    priority: str = "medium"
+    status: str = "draft"
+    acceptance_criteria: List[str] = []
+    estimated_effort: str = "M"
+    project_id: Optional[str] = None
 
 class RequirementUpdateRequest(BaseModel):
     title: Optional[str] = None
@@ -137,6 +150,14 @@ class TestGenerateRequest(BaseModel):
     requirement_ids: List[str]
 
 # ============================================
+# NEW: DIRECT GENERATION WITHOUT PROJECT
+# ============================================
+
+class DirectGenerateRequest(BaseModel):
+    description: str
+    project_id: Optional[int] = None
+
+# ============================================
 # FEATURE 1: GENERATE REQUIREMENTS
 # ============================================
 
@@ -145,17 +166,26 @@ async def generate_requirements(
     request: RequirementGenerateRequest,
     db: Session = Depends(get_db)
 ):
-    """Generate AI-powered requirements from project description."""
+    """Generate AI-powered requirements from project description, scoped to a project."""
     try:
+        if request.project_id:
+            project = db.query(Project).filter(Project.id == request.project_id).first()
+            if not project:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Project not found"
+                )
+
         ai_service = AIService()
-        
+
         requirements_data = await ai_service.generate_requirements(
             request.project_description
         )
-        
+
         saved_requirements = []
         for req_data in requirements_data:
             requirement = Requirement(
+                project_id=request.project_id,
                 title=req_data["title"],
                 description=req_data["description"],
                 category=req_data["category"],
@@ -168,12 +198,13 @@ async def generate_requirements(
             db.add(requirement)
             db.flush()
             saved_requirements.append(requirement)
-        
+
         db.commit()
-        
+
         return [
             {
                 "id": str(req.id),
+                "project_id": str(req.project_id) if req.project_id else None,
                 "title": req.title,
                 "description": req.description,
                 "category": req.category.value,
@@ -192,6 +223,328 @@ async def generate_requirements(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to generate requirements: {str(e)}"
         )
+
+# ============================================
+# NEW: GENERATE DIRECT (NO DB SAVE)
+# ============================================
+
+@router.post("/generate-direct")
+async def generate_requirements_direct(
+    request: DirectGenerateRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Generate structured requirements from project description WITHOUT saving to database.
+    This endpoint works without a project_id.
+    """
+    try:
+        if not request.description:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Missing 'description' in request body"
+            )
+        
+        ai_service = AIService()
+        
+        # Generate requirements using AI service
+        requirements_data = await ai_service.generate_requirements(request.description)
+        
+        # Format the response
+        formatted_requirements = []
+        for req in requirements_data:
+            formatted_requirements.append({
+                "title": req.get("title", "Untitled Requirement"),
+                "description": req.get("description", ""),
+                "category": req.get("category", "General"),
+                "priority": req.get("priority", "medium"),
+                "acceptance_criteria": req.get("acceptance_criteria", []),
+                "estimated_effort": req.get("estimated_effort", "M"),
+                "dependencies": req.get("dependencies", [])
+            })
+        
+        return {
+            "status": "success",
+            "message": f"Generated {len(formatted_requirements)} requirements",
+            "count": len(formatted_requirements),
+            "requirements": formatted_requirements,
+            "project_id": request.project_id
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error generating requirements: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to generate requirements: {str(e)}"
+        )
+
+# ============================================
+# NEW: SAMPLE REQUIREMENTS ENDPOINT (FOR TESTING)
+# ============================================
+
+@router.get("/sample")
+async def get_sample_requirements():
+    """
+    Get sample requirements for the e-commerce platform demo.
+    This endpoint is useful for testing without AI integration.
+    """
+    return {
+        "status": "success",
+        "message": "Sample requirements for e-commerce platform",
+        "data": {
+            "title": "E-Commerce Platform Requirements",
+            "description": "Build a modern e-commerce platform for a fashion retail brand.",
+            "overview": "This platform will serve as a comprehensive e-commerce solution for a fashion retail brand, providing seamless shopping experience across devices.",
+            "features": [
+                "User Authentication & Authorization",
+                "Product Browsing by Category",
+                "Advanced Search Functionality",
+                "Shopping Cart Management",
+                "Secure Checkout Process",
+                "Product Reviews & Ratings",
+                "Order Tracking & History",
+                "Wishlist & Favorites",
+                "Multiple Payment Gateway Integration",
+                "Admin Dashboard"
+            ],
+            "requirements": [
+                {
+                    "id": 1,
+                    "title": "User Authentication System",
+                    "description": "Users should be able to register, login, and manage their account securely",
+                    "category": "Authentication",
+                    "priority": "high",
+                    "acceptance_criteria": [
+                        "User can register with email and password",
+                        "User can login with email and password",
+                        "User can reset password via email",
+                        "User can view and update profile information",
+                        "User can delete their account",
+                        "Session management with JWT tokens"
+                    ],
+                    "estimated_effort": "L"
+                },
+                {
+                    "id": 2,
+                    "title": "Product Catalog Management",
+                    "description": "Users should be able to browse products by category and search",
+                    "category": "E-commerce",
+                    "priority": "high",
+                    "acceptance_criteria": [
+                        "Products displayed by category",
+                        "Search functionality with filters",
+                        "Product details page with images and descriptions",
+                        "Category filtering and sorting",
+                        "Pagination for product listings",
+                        "Product recommendations"
+                    ],
+                    "estimated_effort": "XL"
+                },
+                {
+                    "id": 3,
+                    "title": "Shopping Cart Functionality",
+                    "description": "Users should be able to add items to cart and manage them",
+                    "category": "E-commerce",
+                    "priority": "high",
+                    "acceptance_criteria": [
+                        "Add products to cart",
+                        "Update quantities in cart",
+                        "Remove items from cart",
+                        "View cart summary with total",
+                        "Save cart between sessions",
+                        "Apply discount codes"
+                    ],
+                    "estimated_effort": "M"
+                },
+                {
+                    "id": 4,
+                    "title": "Secure Checkout System",
+                    "description": "Users should be able to checkout securely with payment",
+                    "category": "Payment",
+                    "priority": "high",
+                    "acceptance_criteria": [
+                        "Multiple payment methods supported",
+                        "Secure payment processing",
+                        "Order confirmation with email",
+                        "Address management",
+                        "Order summary review",
+                        "Payment status tracking"
+                    ],
+                    "estimated_effort": "XL"
+                },
+                {
+                    "id": 5,
+                    "title": "Product Reviews & Ratings",
+                    "description": "Users should be able to review and rate products",
+                    "category": "User Engagement",
+                    "priority": "medium",
+                    "acceptance_criteria": [
+                        "Users can leave reviews on products",
+                        "Users can rate products (1-5 stars)",
+                        "Reviews visible on product page",
+                        "Users can edit or delete their reviews",
+                        "Review moderation for admins",
+                        "Average rating calculation"
+                    ],
+                    "estimated_effort": "M"
+                },
+                {
+                    "id": 6,
+                    "title": "Order Management System",
+                    "description": "Users should be able to track orders and view history",
+                    "category": "Order Management",
+                    "priority": "medium",
+                    "acceptance_criteria": [
+                        "Order confirmation after checkout",
+                        "Real-time order tracking",
+                        "Order history page",
+                        "Order status updates",
+                        "Cancel order functionality",
+                        "Return/refund process"
+                    ],
+                    "estimated_effort": "L"
+                },
+                {
+                    "id": 7,
+                    "title": "Admin Dashboard",
+                    "description": "Provide admin interface for managing the platform",
+                    "category": "Administration",
+                    "priority": "medium",
+                    "acceptance_criteria": [
+                        "Product management",
+                        "Order management",
+                        "User management",
+                        "Analytics and reporting",
+                        "Inventory management"
+                    ],
+                    "estimated_effort": "XL"
+                }
+            ],
+            "functional_requirements": [
+                "User registration and login with social login options",
+                "Product catalog management with categories and tags",
+                "Shopping cart operations (add, update, remove)",
+                "Payment processing with multiple gateways",
+                "Order management and tracking",
+                "Product reviews and ratings system",
+                "Wishlist and favorites management",
+                "Admin dashboard for inventory and order management",
+                "Email notifications for orders and promotions",
+                "Analytics and reporting"
+            ],
+            "non_functional_requirements": [
+                "Secure data handling with SSL/TLS encryption",
+                "Fast page load times (< 3 seconds)",
+                "Mobile responsive design (all screen sizes)",
+                "Scalable architecture (horizontal scaling)",
+                "99.9% uptime guarantee",
+                "GDPR compliance for user data",
+                "Accessible (WCAG 2.1 AA compliant)",
+                "Cross-browser compatibility",
+                "API rate limiting (1000 requests/minute)",
+                "Automated backup and disaster recovery"
+            ]
+        }
+    }
+
+# ============================================
+# NEW: TEST GENERATE ENDPOINT (NO AI REQUIRED)
+# ============================================
+
+@router.post("/generate-test")
+async def generate_test_requirements(
+    request: dict,
+    db: Session = Depends(get_db)
+):
+    """
+    Test endpoint for requirements generation without AI integration.
+    Returns mock requirements for testing purposes.
+    """
+    description = request.get('description', '')
+    
+    if not description:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Missing 'description' in request body"
+        )
+    
+    # Mock requirements based on keywords in description
+    mock_requirements = [
+        {
+            "title": "User Authentication System",
+            "description": "Implement secure user authentication including registration, login, and password management",
+            "category": "Security",
+            "priority": "high",
+            "acceptance_criteria": [
+                "Users can register with email and password",
+                "Users can login with credentials",
+                "Password reset functionality",
+                "Session management"
+            ],
+            "estimated_effort": "L"
+        },
+        {
+            "title": "Core Business Logic",
+            "description": f"Implement core business logic based on: {description[:100]}...",
+            "category": "Core Functionality",
+            "priority": "high",
+            "acceptance_criteria": [
+                "Core features implemented",
+                "Business rules enforced",
+                "Data validation",
+                "Error handling"
+            ],
+            "estimated_effort": "XL"
+        },
+        {
+            "title": "API Layer",
+            "description": "Create RESTful API endpoints for all major features",
+            "category": "Backend",
+            "priority": "high",
+            "acceptance_criteria": [
+                "RESTful endpoints created",
+                "Proper authentication/authorization",
+                "Input validation",
+                "Error responses"
+            ],
+            "estimated_effort": "L"
+        },
+        {
+            "title": "Database Design",
+            "description": "Design and implement database schema for the application",
+            "category": "Database",
+            "priority": "medium",
+            "acceptance_criteria": [
+                "Database schema designed",
+                "Migrations created",
+                "Indexes optimized",
+                "Data integrity maintained"
+            ],
+            "estimated_effort": "M"
+        },
+        {
+            "title": "Testing Strategy",
+            "description": "Implement comprehensive testing strategy",
+            "category": "Quality Assurance",
+            "priority": "medium",
+            "acceptance_criteria": [
+                "Unit tests written",
+                "Integration tests created",
+                "Test coverage > 80%",
+                "CI/CD pipeline configured"
+            ],
+            "estimated_effort": "M"
+        }
+    ]
+    
+    return {
+        "status": "success",
+        "message": f"Generated {len(mock_requirements)} test requirements",
+        "count": len(mock_requirements),
+        "requirements": mock_requirements,
+        "is_mock": True
+    }
 
 # ============================================
 # FEATURE 2: GENERATE USER STORIES
@@ -268,18 +621,99 @@ async def generate_user_stories(
         )
 
 # ============================================
+# MANUAL CREATE (NO AI)
+# ============================================
+
+@router.post("/", response_model=RequirementResponse)
+async def create_requirement(
+    request: RequirementCreateRequest,
+    db: Session = Depends(get_db)
+):
+    """Manually add a requirement without AI generation."""
+    try:
+        if not request.title.strip():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Title is required")
+        if not request.description.strip():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Description is required")
+
+        valid_categories = [c.value for c in CategoryEnum]
+        if request.category not in valid_categories:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid category. Must be one of: {', '.join(valid_categories)}"
+            )
+        valid_priorities = [p.value for p in PriorityEnum]
+        if request.priority not in valid_priorities:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid priority. Must be one of: {', '.join(valid_priorities)}"
+            )
+        valid_statuses = [s.value for s in StatusEnum]
+        if request.status not in valid_statuses:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid status. Must be one of: {', '.join(valid_statuses)}"
+            )
+
+        if request.project_id:
+            project = db.query(Project).filter(Project.id == request.project_id).first()
+            if not project:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+
+        requirement = Requirement(
+            project_id=request.project_id,
+            title=request.title.strip(),
+            description=request.description.strip(),
+            category=request.category,
+            priority=request.priority,
+            status=request.status,
+            acceptance_criteria=request.acceptance_criteria,
+            estimated_effort=request.estimated_effort
+        )
+        db.add(requirement)
+        db.commit()
+        db.refresh(requirement)
+
+        return {
+            "id": str(requirement.id),
+            "project_id": str(requirement.project_id) if requirement.project_id else None,
+            "title": requirement.title,
+            "description": requirement.description,
+            "category": requirement.category.value,
+            "priority": requirement.priority.value,
+            "status": requirement.status.value,
+            "acceptance_criteria": requirement.acceptance_criteria,
+            "estimated_effort": requirement.estimated_effort
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        logger.error(f"Error creating requirement: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to create requirement: {str(e)}"
+        )
+
+# ============================================
 # GET ENDPOINTS
 # ============================================
 
 @router.get("/", response_model=List[RequirementResponse])
 async def get_requirements(
+    project_id: Optional[str] = None,
     db: Session = Depends(get_db)
 ):
-    """Get all requirements."""
-    requirements = db.query(Requirement).all()
+    """Get requirements, optionally scoped to a single project."""
+    query = db.query(Requirement)
+    if project_id is not None:
+        query = query.filter(Requirement.project_id == project_id)
+    requirements = query.order_by(Requirement.created_at.desc()).all()
     return [
         {
             "id": str(req.id),
+            "project_id": str(req.project_id) if req.project_id else None,
             "title": req.title,
             "description": req.description,
             "category": req.category.value,
@@ -290,33 +724,6 @@ async def get_requirements(
         }
         for req in requirements
     ]
-
-@router.get("/{requirement_id}")
-async def get_requirement(
-    requirement_id: str,
-    db: Session = Depends(get_db)
-):
-    """Get a specific requirement by ID."""
-    requirement = db.query(Requirement).filter(Requirement.id == requirement_id).first()
-    
-    if not requirement:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Requirement not found"
-        )
-    
-    return {
-        "id": str(requirement.id),
-        "title": requirement.title,
-        "description": requirement.description,
-        "category": requirement.category.value,
-        "priority": requirement.priority.value,
-        "status": requirement.status.value,
-        "acceptance_criteria": requirement.acceptance_criteria,
-        "estimated_effort": requirement.estimated_effort,
-        "created_at": requirement.created_at,
-        "updated_at": requirement.updated_at
-    }
 
 @router.get("/stories/")
 async def get_all_stories(
@@ -357,6 +764,34 @@ async def get_sprints(
         }
         for s in sprints
     ]
+
+@router.get("/{requirement_id}")
+async def get_requirement(
+    requirement_id: str,
+    db: Session = Depends(get_db)
+):
+    """Get a specific requirement by ID."""
+    requirement = db.query(Requirement).filter(Requirement.id == requirement_id).first()
+    
+    if not requirement:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Requirement not found"
+        )
+    
+    return {
+        "id": str(requirement.id),
+        "project_id": str(requirement.project_id) if requirement.project_id else None,
+        "title": requirement.title,
+        "description": requirement.description,
+        "category": requirement.category.value,
+        "priority": requirement.priority.value,
+        "status": requirement.status.value,
+        "acceptance_criteria": requirement.acceptance_criteria,
+        "estimated_effort": requirement.estimated_effort,
+        "created_at": requirement.created_at,
+        "updated_at": requirement.updated_at
+    }
 
 # ============================================
 # UPDATE ENDPOINTS
@@ -408,8 +843,6 @@ async def update_requirement_status(
             detail=f"Failed to update status: {str(e)}"
         )
 
-# [CONTINUED...]
-
 @router.patch("/{requirement_id}")
 async def update_requirement(
     requirement_id: str,
@@ -431,8 +864,20 @@ async def update_requirement(
         if request.description is not None:
             requirement.description = request.description
         if request.category is not None:
+            valid_categories = [c.value for c in CategoryEnum]
+            if request.category not in valid_categories:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Invalid category. Must be one of: {', '.join(valid_categories)}"
+                )
             requirement.category = request.category
         if request.priority is not None:
+            valid_priorities = [p.value for p in PriorityEnum]
+            if request.priority not in valid_priorities:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Invalid priority. Must be one of: {', '.join(valid_priorities)}"
+                )
             requirement.priority = request.priority
         if request.status is not None:
             valid_statuses = [s.value for s in StatusEnum]
@@ -900,6 +1345,30 @@ async def generate_use_case_diagram(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to generate use case diagram: {str(e)}"
         )
+
+@router.get("/uml/render")
+async def render_uml_diagram(
+    code: str,
+    format: str = "svg",
+    download: bool = False
+):
+    """Render PlantUML source into an actual image (SVG/PNG), for on-page display or direct download."""
+    fmt = format if format in ("svg", "png") else "svg"
+    try:
+        image_bytes = await UMLService.render_diagram(code, fmt)
+    except Exception as e:
+        logger.error(f"Error rendering UML diagram: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Failed to render diagram: {str(e)}"
+        )
+
+    media_type = "image/svg+xml" if fmt == "svg" else "image/png"
+    headers = {}
+    if download:
+        headers["Content-Disposition"] = f'attachment; filename="diagram.{fmt}"'
+
+    return Response(content=image_bytes, media_type=media_type, headers=headers)
 
 # ============================================
 # FEATURE 4: SPRINT PLANNING

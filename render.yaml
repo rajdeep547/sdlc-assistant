@@ -2,11 +2,37 @@ services:
   - type: web
     name: sdlc-assistant
     runtime: python
-    repo: https://github.com/rajdeep547/sdlc-assistant
     plan: free
     region: oregon
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT
+    startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.10
+      - key: APP_NAME
+        value: AI SDLC Assistant
+      - key: DEBUG
+        value: "false"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: sdlc-assistant-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ALGORITHM
+        value: HS256
+      - key: ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "30"
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: llama-3.3-70b-versatile
+      - key: GROQ_TEMPERATURE
+        value: "0.7"
+      - key: GROQ_MAX_TOKENS
+        value: "3000"
+
+databases:
+  - name: sdlc-assistant-db
+    plan: free
+    region: oregon

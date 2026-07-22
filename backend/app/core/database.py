@@ -1,43 +1,28 @@
 from sqlalchemy import create_engine
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker, Session
+from sqlalchemy.orm import sessionmaker, Session, declarative_base
 from typing import Generator
-from backend.app.core.config import settings
+from app.core.config import settings
 import logging
 
 logger = logging.getLogger(__name__)
 
-# Configure engine based on database type
-engine_kwargs = {
-    "pool_pre_ping": True,
-    "pool_recycle": 3600,
-    "echo": settings.DEBUG
-}
-
-# SQLite doesn't support pool_size/max_overflow
-if "sqlite" in settings.DATABASE_URL:
-    engine_kwargs.update({
-        "connect_args": {"check_same_thread": False}
-    })
-else:
-    # PostgreSQL or other databases
-    engine_kwargs.update({
-        "pool_size": 10,
-        "max_overflow": 20
-    })
+connect_args = {"check_same_thread": False} if settings.DATABASE_URL.startswith("sqlite") else {}
 
 engine = create_engine(
     settings.DATABASE_URL,
-    **engine_kwargs
+    connect_args=connect_args,
+    pool_pre_ping=True,
+    echo=settings.DEBUG,
 )
 
 SessionLocal = sessionmaker(
     autocommit=False,
     autoflush=False,
-    bind=engine
+    bind=engine,
 )
 
 Base = declarative_base()
+
 
 def get_db() -> Generator[Session, None, None]:
     db = SessionLocal()
@@ -50,10 +35,25 @@ def get_db() -> Generator[Session, None, None]:
     finally:
         db.close()
 
+
 def init_db():
+    import app.models  # noqa: F401 — register all models with Base.metadata
+    from sqlalchemy import inspect, text
+
     try:
         Base.metadata.create_all(bind=engine)
-        logger.info("✅ Database initialized successfully!")
+
+        # create_all() only creates missing tables; add columns introduced
+        # after a table already existed (e.g. requirements.project_id).
+        inspector = inspect(engine)
+        if "requirements" in inspector.get_table_names():
+            columns = [c["name"] for c in inspector.get_columns("requirements")]
+            if "project_id" not in columns:
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE requirements ADD COLUMN project_id VARCHAR(36)"))
+                logger.info("Migrated requirements table: added project_id column")
+
+        logger.info("Database initialized successfully")
     except Exception as e:
-        logger.error(f"❌ Error creating tables: {e}")
+        logger.error(f"Error creating tables: {e}")
         raise

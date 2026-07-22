@@ -4,6 +4,7 @@ Generates unit tests, integration tests, and test cases.
 """
 
 import json
+import re
 import logging
 from typing import List, Dict
 import groq

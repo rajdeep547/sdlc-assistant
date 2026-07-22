@@ -8,18 +8,35 @@ import re
 import logging
 from typing import List, Dict, Any
 import groq
+import httpx
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
+PLANTUML_SERVER = "https://www.plantuml.com/plantuml"
+
 class UMLService:
     """Service for generating UML diagrams from requirements."""
-    
+
     def __init__(self):
         self.client = groq.Groq(api_key=settings.GROQ_API_KEY)
         self.model = settings.GROQ_MODEL
         self.temperature = 0.3  # Lower temperature for structured output
         self.max_tokens = 4000
+
+    @staticmethod
+    async def render_diagram(plantuml_code: str, fmt: str = "svg") -> bytes:
+        """Render PlantUML source to an image via the public PlantUML server."""
+        if fmt not in ("svg", "png"):
+            fmt = "svg"
+        # PlantUML's "~h" prefix means: what follows is plain hex, no deflate needed.
+        encoded = plantuml_code.encode("utf-8").hex()
+        url = f"{PLANTUML_SERVER}/{fmt}/~h{encoded}"
+
+        async with httpx.AsyncClient() as client:
+            response = await client.get(url, timeout=20.0)
+            response.raise_for_status()
+            return response.content
     
     async def generate_class_diagram(self, requirements: List[Dict]) -> str:
         """Generate PlantUML class diagram from requirements."""

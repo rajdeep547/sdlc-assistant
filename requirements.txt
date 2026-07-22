@@ -1,36 +1,23 @@
-# ============================================
-# CORE FRAMEWORKS
-# ============================================
-fastapi==0.104.1
-uvicorn[standard]==0.24.0
-pydantic==2.7.4
-pydantic-settings==2.4.0
+# Core
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+pydantic>=2.10.0
+pydantic-settings>=2.6.0
 
-# ============================================
-# DATABASE
-# ============================================
-sqlalchemy==1.4.46
-psycopg2-binary==2.9.9
-alembic==1.12.1
+# Database
+sqlalchemy>=2.0.36
+psycopg2-binary>=2.9.9  # PostgreSQL driver, used in production (DATABASE_URL from the hosting provider)
 
-# ============================================
-# AI & MACHINE LEARNING
-# ============================================
-groq==0.4.2
-langchain==0.3.0
-langchain-groq==0.3.0
-langchain-community==0.3.0
+# AI
+groq>=0.13.0
 
-# ============================================
-# UTILITIES
-# ============================================
-python-dotenv==1.0.0
-httpx==0.25.2
-python-multipart==0.0.6
-email-validator==2.1.0
+# Utilities
+python-dotenv>=1.0.0
+httpx>=0.28.0
+python-multipart>=0.0.12
+email-validator>=2.2.0
 
-# ============================================
-# AUTHENTICATION & SECURITY
-# ============================================
-python-jose[cryptography]==3.3.0
-passlib[bcrypt]==1.7.4
+# Authentication
+python-jose[cryptography]>=3.3.0
+passlib[bcrypt]>=1.7.4
+bcrypt<4.1  # passlib 1.7.4 is incompatible with bcrypt>=4.1's stricter 72-byte handling

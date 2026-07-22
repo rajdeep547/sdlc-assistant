@@ -6,6 +6,7 @@
     <title>AI SDLC Assistant</title>
     <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <link rel="stylesheet" href="styles.css" />
     <style>
         /* Custom styles */
         .feature-card {
@@ -69,7 +70,7 @@
                     <div class="flex items-center space-x-4">
                         <span class="text-white text-sm hidden md:inline">
                             <i class="fas fa-circle text-green-400 text-xs mr-1"></i>
-                            API: {{apiStatus}}
+                            API: <span id="apiStatusHeader">Checking...</span>
                         </span>
                         <button onclick="checkAPI()" class="bg-white/20 hover:bg-white/30 text-white px-4 py-2 rounded-lg transition">
                             <i class="fas fa-sync-alt mr-2"></i>Check API
@@ -81,6 +82,26 @@
 
         <!-- Main Content -->
         <div class="max-w-7xl mx-auto px-4 py-8">
+            <!-- Project Selector -->
+            <div class="bg-white rounded-xl shadow p-4 mb-6">
+                <div class="flex flex-wrap items-center gap-3">
+                    <label class="text-sm font-medium text-gray-700"><i class="fas fa-folder-open mr-1"></i>Project:</label>
+                    <select id="projectSelect" onchange="onProjectChange()" class="border rounded-lg p-2 flex-1 min-w-[220px]">
+                        <option value="">All Projects (unscoped)</option>
+                    </select>
+                    <button onclick="openProjectModal('create')" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition text-sm">
+                        <i class="fas fa-plus mr-1"></i>New Project
+                    </button>
+                    <button onclick="openProjectModal('edit')" id="editProjectBtn" class="bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded-lg transition text-sm disabled:opacity-50" disabled>
+                        <i class="fas fa-pen mr-1"></i>Edit Project
+                    </button>
+                    <button onclick="deleteCurrentProject()" id="deleteProjectBtn" class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg transition text-sm disabled:opacity-50" disabled>
+                        <i class="fas fa-trash mr-1"></i>Delete
+                    </button>
+                </div>
+                <p id="projectDescText" class="text-gray-500 text-sm mt-2"></p>
+            </div>
+
             <!-- Stats -->
             <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
                 <div class="bg-white rounded-xl shadow p-4 border-l-4 border-blue-500">
@@ -150,10 +171,23 @@
                         <p class="text-gray-600 mb-4">Generate structured requirements from your project description.</p>
                         <div class="space-y-4">
                             <textarea id="reqDescription" rows="4" class="w-full border rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="Describe your project..."></textarea>
-                            <button onclick="generateRequirements()" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg transition">
-                                <i class="fas fa-wand-magic-sparkles mr-2"></i>Generate Requirements
-                            </button>
+                            <div class="flex gap-3">
+                                <button onclick="generateRequirements()" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg transition">
+                                    <i class="fas fa-wand-magic-sparkles mr-2"></i>Generate Requirements
+                                </button>
+                                <button onclick="openReqModal('create')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-2 rounded-lg transition">
+                                    <i class="fas fa-plus mr-2"></i>Add Requirement
+                                </button>
+                            </div>
                             <div id="reqOutput" class="output-area rounded-lg p-4 hidden"></div>
+
+                            <div class="mt-6">
+                                <div class="flex items-center justify-between mb-2">
+                                    <h3 class="font-semibold text-gray-700"><i class="fas fa-clock-rotate-left mr-1"></i>Saved Requirements <span id="reqListProjectLabel" class="text-gray-400 font-normal"></span></h3>
+                                    <button onclick="loadProjectRequirements()" class="text-sm text-blue-600 hover:underline"><i class="fas fa-rotate mr-1"></i>Refresh</button>
+                                </div>
+                                <div id="reqList" class="border rounded-lg divide-y max-h-72 overflow-y-auto text-sm"></div>
+                            </div>
                         </div>
                     </div>
 
@@ -189,6 +223,23 @@
                             <input id="umlReqIds" type="text" class="w-full border rounded-lg p-3" placeholder="Enter requirement IDs (comma separated)" />
                         </div>
                         <div id="umlOutput" class="output-area rounded-lg p-4 hidden mt-4"></div>
+
+                        <div id="umlDiagramWrap" class="hidden mt-4">
+                            <div class="flex items-center justify-between mb-2">
+                                <h3 class="font-semibold text-gray-700"><i class="fas fa-image mr-1"></i>Diagram</h3>
+                                <div class="flex gap-3">
+                                    <a id="umlDownloadSvg" href="#" download="diagram.svg" class="text-sm bg-purple-600 hover:bg-purple-700 text-white px-3 py-1.5 rounded-lg transition">
+                                        <i class="fas fa-download mr-1"></i>SVG
+                                    </a>
+                                    <a id="umlDownloadPng" href="#" download="diagram.png" class="text-sm bg-purple-600 hover:bg-purple-700 text-white px-3 py-1.5 rounded-lg transition">
+                                        <i class="fas fa-download mr-1"></i>PNG
+                                    </a>
+                                </div>
+                            </div>
+                            <div class="border rounded-lg p-4 bg-white overflow-auto">
+                                <img id="umlDiagramImg" class="max-w-full mx-auto" alt="UML diagram" />
+                            </div>
+                        </div>
                     </div>
 
                     <!-- Feature 4: Sprint -->
@@ -220,6 +271,14 @@
                             <i class="fas fa-plus mr-2"></i>Create Sprint
                         </button>
                         <div id="sprintOutput" class="output-area rounded-lg p-4 hidden mt-4"></div>
+
+                        <div class="mt-6">
+                            <div class="flex items-center justify-between mb-2">
+                                <h3 class="font-semibold text-gray-700"><i class="fas fa-list-check mr-1"></i>All Sprints</h3>
+                                <button onclick="loadSprints()" class="text-sm text-blue-600 hover:underline"><i class="fas fa-rotate mr-1"></i>Refresh</button>
+                            </div>
+                            <div id="sprintList" class="border rounded-lg divide-y max-h-80 overflow-y-auto text-sm"></div>
+                        </div>
                     </div>
 
                     <!-- Feature 5: Backend API -->
@@ -366,6 +425,94 @@
         </footer>
     </div>
 
+    <!-- Project Modal -->
+    <div id="projectModal" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-md p-6">
+            <h3 id="projectModalTitle" class="text-lg font-bold mb-4">New Project</h3>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium mb-1">Name</label>
+                    <input id="projectNameInput" type="text" class="w-full border rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="e.g. Mobile Banking App" />
+                </div>
+                <div>
+                    <label class="block text-sm font-medium mb-1">Description</label>
+                    <textarea id="projectDescInput" rows="3" class="w-full border rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="Optional description"></textarea>
+                </div>
+            </div>
+            <div id="projectModalError" class="hidden mt-3 text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg p-2"></div>
+            <div class="flex justify-end gap-3 mt-6">
+                <button onclick="closeProjectModal()" class="px-4 py-2 rounded-lg border text-gray-700 hover:bg-gray-50 transition">Cancel</button>
+                <button onclick="saveProject()" id="projectSaveBtn" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Requirement Modal -->
+    <div id="reqModal" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4 py-8 overflow-y-auto">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg p-6 my-auto">
+            <h3 id="reqModalTitle" class="text-lg font-bold mb-4">Add Requirement</h3>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium mb-1">Title</label>
+                    <input id="reqModalTitleInput" type="text" class="w-full border rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="Requirement title" />
+                </div>
+                <div>
+                    <label class="block text-sm font-medium mb-1">Description</label>
+                    <textarea id="reqModalDescInput" rows="3" class="w-full border rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="Describe the requirement"></textarea>
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium mb-1">Category</label>
+                        <select id="reqModalCategoryInput" class="w-full border rounded-lg p-2">
+                            <option value="functional">Functional</option>
+                            <option value="non-functional">Non-functional</option>
+                            <option value="security">Security</option>
+                            <option value="performance">Performance</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium mb-1">Priority</label>
+                        <select id="reqModalPriorityInput" class="w-full border rounded-lg p-2">
+                            <option value="critical">Critical</option>
+                            <option value="high">High</option>
+                            <option value="medium" selected>Medium</option>
+                            <option value="low">Low</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium mb-1">Status</label>
+                        <select id="reqModalStatusInput" class="w-full border rounded-lg p-2">
+                            <option value="draft">Draft</option>
+                            <option value="review">Review</option>
+                            <option value="approved">Approved</option>
+                            <option value="implemented">Implemented</option>
+                            <option value="rejected">Rejected</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium mb-1">Estimated Effort</label>
+                        <select id="reqModalEffortInput" class="w-full border rounded-lg p-2">
+                            <option value="S">S</option>
+                            <option value="M" selected>M</option>
+                            <option value="L">L</option>
+                            <option value="XL">XL</option>
+                        </select>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium mb-1">Acceptance Criteria (one per line)</label>
+                    <textarea id="reqModalCriteriaInput" rows="3" class="w-full border rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="One criterion per line"></textarea>
+                </div>
+            </div>
+            <div id="reqModalError" class="hidden mt-3 text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg p-2"></div>
+            <div class="flex justify-end gap-3 mt-6">
+                <button onclick="closeReqModal()" class="px-4 py-2 rounded-lg border text-gray-700 hover:bg-gray-50 transition">Cancel</button>
+                <button onclick="saveRequirementModal()" id="reqModalSaveBtn" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition">Save</button>
+            </div>
+        </div>
+    </div>
+
     <script src="script.js"></script>
+
 </body>
 </html>

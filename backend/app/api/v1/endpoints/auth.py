@@ -3,14 +3,16 @@ Authentication API endpoints.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, EmailStr
 from typing import Optional
 from app.core.database import get_db
 from app.services.auth_service import AuthService
-from app.models.user import UserRole
+from app.models.user import User, UserRole
 
 router = APIRouter()
+bearer_scheme = HTTPBearer(auto_error=False)
 
 # ===== Request Models =====
 
@@ -93,11 +95,17 @@ async def login(
 
 @router.get("/me", response_model=UserResponse)
 async def get_current_user(
-    token: str,
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
     db: Session = Depends(get_db)
 ):
-    """Get current user information."""
-    user = AuthService.get_current_user(db, token)
+    """Get current user information from the Authorization: Bearer <token> header."""
+    if not credentials:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing bearer token",
+            headers={"WWW-Authenticate": "Bearer"}
+        )
+    user = AuthService.get_current_user(db, credentials.credentials)
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
