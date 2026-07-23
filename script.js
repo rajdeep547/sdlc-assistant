@@ -34,6 +34,7 @@ async function loadProjects() {
         opt.textContent = `${p.name} (${p.requirement_count})`;
         select.appendChild(opt);
     });
+    document.getElementById('statProjectCount').textContent = projectsCache.length;
 
     if (currentProjectId && !projectsCache.some(p => p.id === currentProjectId)) {
         currentProjectId = '';
